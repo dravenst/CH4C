@@ -10428,7 +10428,8 @@ ${processInfo && processInfo.pid !== 'Unknown' ?
         ...data,
         uptime: Date.now() - data.startTime
       })),
-      cleanupState: cleanupManager.getState()
+      cleanupState: cleanupManager.getState(),
+      runningAsService
     };
 
     res.json(status);

@@ -866,7 +866,11 @@ const START_PAGE_HTML = `
         </div>
 
         <div class="section">
-            <h2 class="section-title">Encoder Status</h2>
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                <h2 class="section-title">Encoder Status</h2>
+                <button id="restart-ch4c-btn" onclick="restartCh4c()" style="display: none; padding: 8px 16px; background: #ed8936; color: white; border: none; border-radius: 6px; font-size: 13px; font-weight: 600; cursor: pointer;" title="Restart the CH4C service (reloads browsers and display configuration)">Restart CH4C</button>
+            </div>
+            <div id="restart-ch4c-msg" style="display: none; margin-bottom: 12px; padding: 10px 14px; border-radius: 6px; font-size: 14px;"></div>
             <div class="status-grid" id="encoder-status">
                 <div class="status-card">
                     <p style="color: #718096;">Loading encoder status...</p>
@@ -1174,6 +1178,10 @@ const START_PAGE_HTML = `
                 const container = document.getElementById('encoder-status');
                 container.innerHTML = '';
 
+                const restartBtn = document.getElementById('restart-ch4c-btn');
+                if (data.runningAsService && !restartBtn.disabled) restartBtn.style.display = '';
+                activeStreamCount = (data.activeStreams || []).length;
+
                 if (data.encoders && data.encoders.length > 0) {
                     data.encoders.forEach(encoder => {
                         const isHealthy = encoder.isHealthy && encoder.hasBrowser && encoder.isAvailable;
@@ -1239,6 +1247,47 @@ const START_PAGE_HTML = `
                 document.getElementById('encoder-status').innerHTML =
                     '<p style="color: #f56565;">Error loading encoder status. Ensure CH4C is running properly.</p>';
             }
+        }
+
+        // Restart the CH4C Windows service: CH4C exits and the service launcher starts it again
+        let activeStreamCount = 0;
+        async function restartCh4c() {
+            const warning = activeStreamCount > 0
+                ? activeStreamCount + ' active stream(s) will be stopped. Restart CH4C anyway?'
+                : 'Restart CH4C? Browsers and display configuration will be reloaded.';
+            if (!confirm(warning)) return;
+
+            const btn = document.getElementById('restart-ch4c-btn');
+            const msg = document.getElementById('restart-ch4c-msg');
+            const showMsg = (text, ok) => {
+                msg.textContent = text;
+                msg.style.display = '';
+                msg.style.background = ok ? '#fefcbf' : '#fed7d7';
+                msg.style.color = ok ? '#744210' : '#9b2c2c';
+            };
+            btn.disabled = true;
+            btn.textContent = 'Restarting…';
+            try {
+                await fetch('/api/settings/restart', { method: 'POST' });
+            } catch (_) { /* server going down is expected */ }
+            showMsg('Restarting CH4C… This page will reload when it is back.', true);
+
+            // Wait for the old process to go down before polling, so it isn't mistaken for the new one
+            await new Promise(r => setTimeout(r, 5000));
+            const deadline = Date.now() + 90000;
+            const poll = setInterval(async () => {
+                if (Date.now() > deadline) {
+                    clearInterval(poll);
+                    showMsg('Restart timed out. Refresh manually when CH4C is ready.', false);
+                    btn.disabled = false;
+                    btn.textContent = 'Restart CH4C';
+                    return;
+                }
+                try {
+                    const r = await fetch('/health', { cache: 'no-store' });
+                    if (r.ok) { clearInterval(poll); location.reload(); }
+                } catch (_) { /* still restarting */ }
+            }, 1500);
         }
 
         async function loadScheduledRecordingsHome() {
