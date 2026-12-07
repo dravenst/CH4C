@@ -4746,7 +4746,10 @@ async function setupBrowserAudio(page, encoderConfig, targetUrl = null, skipLogo
 
     try {
       await page.waitForFunction(() => {
-        const videos = window.checkForVideos();
+        // Inline rather than window.checkForVideos, which a page reload wipes (see waitForVideoOrLogout)
+        const videos = [...document.getElementsByTagName('video'), ...[...document.getElementsByTagName('iframe')].flatMap(f => {
+          try { return [...(f.contentDocument?.getElementsByTagName('video') || [])]; } catch (e) { return []; }
+        })];
         return videos.length > 0 && videos.some(v => v.readyState >= 2);
       }, { timeout: 30000 });
     } finally {
