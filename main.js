@@ -4301,7 +4301,12 @@ async function setupBrowserAudio(page, encoderConfig, targetUrl = null, skipLogo
             return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
           });
           if (loggedOut) return 'logged-out';
-          const videos = window.checkForVideos();
+          // Looks for videos inline rather than calling window.checkForVideos: if the page reloads
+          // (ESPN reloads its player after an error), the injected helper is gone, the check throws
+          // on every poll, and puppeteer treats that as "not yet", so the wait times out with the video playing.
+          const videos = [...document.getElementsByTagName('video'), ...[...document.getElementsByTagName('iframe')].flatMap(f => {
+            try { return [...(f.contentDocument?.getElementsByTagName('video') || [])]; } catch (e) { return []; }
+          })];
           return videos.length > 0 && videos.some(v => v.readyState >= 2) ? 'video' : false;
         }, { timeout: Math.min(remaining, 20000), polling: 1000 }, loggedOutSite?.loggedOutIndicator || null);
         if (await result.jsonValue() === 'logged-out') throw failLoggedOut();
